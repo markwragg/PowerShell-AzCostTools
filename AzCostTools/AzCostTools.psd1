@@ -98,13 +98,13 @@ PrivateData = @{
         Tags = 'Azure','Az','Cost-Management'
 
         # A URL to the license for this module.
-        # LicenseUri = ''
+        LicenseUri = 'https://github.com/markwragg/PowerShell-AzCostTools/blob/main/LICENSE'
 
         # A URL to the main website for this project.
         ProjectUri = 'https://github.com/markwragg/PowerShell-AzCostTools'
 
         # A URL to an icon representing this module.
-        # IconUri = ''
+        IconUri = 'https://raw.githubusercontent.com/markwragg/PowerShell-AzCostTools/main/azcosttools-logo.png'
 
         # ReleaseNotes of this module
         ReleaseNotes = 'https://github.com/markwragg/PowerShell-AzCostTools/blob/main/CHANGELOG.md'

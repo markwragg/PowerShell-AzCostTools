@@ -1,5 +1,7 @@
 # PowerShell-AzCostTools
 
+[<img src="azcosttools-logo.png" align="right" width="100">](https://www.powershellgallery.com/packages/azcosttools)
+
 [![Build Status](https://github.com/markwragg/PowerShell-AzCostTools/actions/workflows/build.yml/badge.svg)](https://github.com/markwragg/PowerShell-AzCostTools/actions/workflows/build.yml)
 ![coverage](https://img.shields.io/badge/coverage-96%25-brightgreen.svg)
 [![PowerShell Gallery Version](https://img.shields.io/powershellgallery/v/azcosttools?label=PS%20Gallery)](https://www.powershellgallery.com/packages/azcosttools)
