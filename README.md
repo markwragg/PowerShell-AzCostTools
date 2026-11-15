@@ -105,7 +105,7 @@ A chart and table is also generated of the top 15 service costs, with each servi
 
 If more than one subscription is in the cost data, the cmdlet will end with a total of cost for all subscriptions and a chart showing most to least expensive.
 
-<video src="https://github.com/markwragg/PowerShell-AzCostTools/blob/main/Media/Show-CostAnalysis.webm" controls muted title="Show-CostAnalysis generates charts and tables for a set of returned cost data"></video>
+![Show-CostAnalysis generates charts and tables for a set of returned cost data](https://github.com/markwragg/PowerShell-AzCostTools/blob/main/Media/Show-CostAnalysis.webp)
 
 With `Show-CostAnalysis` you can also customise the size of the charts returned by specifying `-SparkLineSize`. The default is 3.
 You can also specify `-ConvertToCurrency` with a 3 letter currency code if you'd like the cost values returned to be converted to a different currency.
