@@ -15,7 +15,9 @@
         Switch: Enables additional analysis and charts for the previous cost data, Requires Get-SubscriptionCost -ComparePrevious be used for the cost data.
 
     .PARAMETER ConvertToCurrency
-        Specify via 3 letter code, a currency that you would like the subscription costs converted to. E.g: USD, GBP, EUR, CAD
+        Specify via 3 letter code, a currency that you would like the subscription costs converted to. E.g: USD, GBP, EUR, CAD.
+        If not specified, all costs are reported in the currency of the first cost object, and any subscriptions billed in a
+        different currency are converted to it (at current exchange rates) so that totals across subscriptions are accurate.
 
     .PARAMETER SparkLineSize
         The row height of sparklines to generate (requires PSparkines module). Default: 3.
@@ -63,6 +65,22 @@
         # combined) would report the same subscription more than once. Select-Object -Unique keeps input order.
         $SubscriptionNames = @($CostObject.Name | Select-Object -Unique)
 
+        # Report everything in one currency, so totals across subscriptions (or months) billed in different currencies,
+        # the charts, and the budget comparisons are all like-for-like: the -ConvertToCurrency currency if given,
+        # otherwise the first currency in the input. Objects in other currencies are converted (as copies) up front.
+        $SourceCurrencies = @($CostObject.Currency | Where-Object { $_ } | Select-Object -Unique)
+        $Currency = if ($ConvertToCurrency) { $ConvertToCurrency.ToUpper() } else { $SourceCurrencies | Select-Object -First 1 }
+
+        # Noted before converting, so each subscription's section can say which currency it was converted from.
+        $SubscriptionSourceCurrency = @{}
+        $CostObject | Group-Object Name | ForEach-Object {
+            $SubscriptionSourceCurrency[$_.Name] = @($_.Group.Currency | Where-Object { $_ } | Select-Object -Unique)
+        }
+
+        if ($Currency) {
+            $CostObject = @($CostObject | ConvertTo-CostObjectCurrency -Currency $Currency)
+        }
+
         foreach ($SubscriptionName in $SubscriptionNames) {
 
             Write-Host "`n$('⎯' * 75)"
@@ -71,9 +89,11 @@
             
             $SubscriptionCost = $CostObject | Where-Object { $_.Name -eq $SubscriptionName }
 
-            if (-not $ConvertToCurrency) { $ConvertToCurrency = $SubscriptionCost.Currency | Select-Object -First 1 }
-
-            $Currency = ($SubscriptionCost | Select-Object -First 1).Currency
+            $OriginalCurrencies = @($SubscriptionSourceCurrency[$SubscriptionName] | Where-Object { $_ -and $_ -ne $Currency })
+            if ($OriginalCurrencies) {
+                Write-Host "Currency                           : $Currency (converted from $($OriginalCurrencies -join ', ') at current exchange rates)"
+                Write-Host
+            }
             $StartDate = ($SubscriptionCost.DailyCost.Date | Sort-Object { $_ -As [datetime] } | Select-Object -First 1)
             $EndDate = ($SubscriptionCost.DailyCost.Date | Sort-Object { $_ -As [datetime] } -Descending | Select-Object -First 1)
             $TotalDays = ($EndDate - $StartDate).Days
@@ -84,18 +104,18 @@
 
             $DatePeriodString = "($($StartDate.ToShortDateString()) ~ $($EndDate.ToShortDateString()))"
 
-            Write-Host "Budget                             :" $(if ($Budget) { "$($Budget.BudgetAmount | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency) ($($Budget.BudgetTimeGrain))" } else { "(no budget set)" }) 
-            Write-Host "Total Budget (for period)          :" $(if ($DailyBudget) { "$($TotalBudget | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency) $DatePeriodString" } else { "n/a" }) 
-            Write-Host "Daily Budget                       :" $(if ($DailyBudget) { "$($DailyBudget | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)" } else { "n/a" }) 
+            Write-Host "Budget                             :" $(if ($Budget) { "$($Budget.BudgetAmount | Format-Currency -Currency $Currency) ($($Budget.BudgetTimeGrain))" } else { "(no budget set)" }) 
+            Write-Host "Total Budget (for period)          :" $(if ($DailyBudget) { "$($TotalBudget | Format-Currency -Currency $Currency) $DatePeriodString" } else { "n/a" }) 
+            Write-Host "Daily Budget                       :" $(if ($DailyBudget) { "$($DailyBudget | Format-Currency -Currency $Currency)" } else { "n/a" }) 
             Write-Host
-            Write-Host "Peak Daily Cost                    : $(($SubscriptionCost.DailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)"
+            Write-Host "Peak Daily Cost                    : $(($SubscriptionCost.DailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Cost | Format-Currency -Currency $Currency)"
             Write-Host "Most Expensive Date                : $(($SubscriptionCost.DailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date.ToShortDateString())"
             Write-Host "Least Expensive Date               : $(($SubscriptionCost.DailyCost | Sort-Object Cost | Select-Object -First 1).Date.ToShortDateString())"
             Write-Host "Total Cost                         : " -NoNewline
             
             $TotalCostColour = if ($Budget -and $TotalCost -gt $TotalBudget) { 'Red' } elseif ($Budget) { 'Green' } else { 'White' }
 
-            Write-Host "$($TotalCost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)" -NoNewline -ForegroundColor $TotalCostColour
+            Write-Host "$($TotalCost | Format-Currency -Currency $Currency)" -NoNewline -ForegroundColor $TotalCostColour
             Write-Host " $DatePeriodString"
             Write-Host
             
@@ -130,14 +150,14 @@
 
                 $PrevTotalCost = ($SubscriptionCost.PrevCost | Measure-Object -Sum).Sum 
 
-                Write-Host "Previous Peak Daily Cost           : $(($SubscriptionCost.PrevDailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)"
+                Write-Host "Previous Peak Daily Cost           : $(($SubscriptionCost.PrevDailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Cost | Format-Currency -Currency $Currency)"
                 Write-Host "Previous Most Expensive Date       : $(($SubscriptionCost.PrevDailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date.ToShortDateString())"
                 Write-Host "Previous Least Expensive Date      : $(($SubscriptionCost.PrevDailyCost | Sort-Object Cost | Select-Object -First 1).Date.ToShortDateString())"
                 Write-Host "Previous Total Cost                : " -NoNewline
             
                 $TotalCostColour = if ($Budget -and $PrevTotalCost -gt $TotalBudget) { 'Red' } elseif ($Budget) { 'Green' } else { 'White' }
 
-                Write-Host "$($PrevTotalCost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)" -NoNewline -ForegroundColor $TotalCostColour
+                Write-Host "$($PrevTotalCost | Format-Currency -Currency $Currency)" -NoNewline -ForegroundColor $TotalCostColour
                 Write-Host " $DatePeriodString"
                 Write-Host
 
@@ -167,9 +187,9 @@
             $LeastExpensiveService = $TotalCostPerService | Where-Object { $_.Cost -gt 0 } | Sort-Object Cost | Select-Object -First 1
 
             Write-Host "Most Expensive Service             : $($MostExpensiveService.Service)"
-            Write-Host "Most Expensive Service Cost        : $($MostExpensiveService.Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)"
+            Write-Host "Most Expensive Service Cost        : $($MostExpensiveService.Cost | Format-Currency -Currency $Currency)"
             Write-Host "Least Expensive Service            : $($LeastExpensiveService.Service)"
-            Write-Host "Least Expensive Service Cost       : $($LeastExpensiveService.Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)"
+            Write-Host "Least Expensive Service Cost       : $($LeastExpensiveService.Cost | Format-Currency -Currency $Currency)"
             Write-Host
 
             $colorArray = [enum]::GetValues([System.ConsoleColor]) | Where-Object { $_ -ne 'Black' } | ForEach-Object { $_.ToString() }
@@ -189,7 +209,7 @@
 
                 $SpaceCount = if (35 - $TopService.Service.Length -ge 1) { 35 - $TopService.Service.Length } else { 1 }
                 Write-Host "$($TopService.Service)" -ForegroundColor $colorArray[$i] -NoNewline; Write-Host $(' ' * $SpaceCount) -NoNewline
-                Write-Host ": " -NoNewline; Write-Host "$($TopService.Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)" -ForegroundColor $colorArray[$i]
+                Write-Host ": " -NoNewline; Write-Host "$($TopService.Cost | Format-Currency -Currency $Currency)" -ForegroundColor $colorArray[$i]
 
                 $i++
                 if ($i -ge 15) { $i = 0 }
@@ -212,11 +232,11 @@
             Write-Host "Total cost summary $DatePeriodString"
             Write-Host "$('═' * 75)`n"
             Write-Host "Most Expensive Subscription        : $($MostExpensiveSubscription.Name)"
-            Write-Host "Most Expensive Subscription Cost   : $($MostExpensiveSubscription.Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)"
+            Write-Host "Most Expensive Subscription Cost   : $($MostExpensiveSubscription.Cost | Format-Currency -Currency $Currency)"
             Write-Host "Least Expensive Subscription       : $($LeastExpensiveSubscription.Name)"
-            Write-Host "Least Expensive Subscription Cost  : $($LeastExpensiveSubscription.Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)"
+            Write-Host "Least Expensive Subscription Cost  : $($LeastExpensiveSubscription.Cost | Format-Currency -Currency $Currency)"
             Write-Host
-            Write-Host "Total Subscription Cost            : $(($TotalCostPerSubscription.Cost | Measure-Object -Sum).Sum | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)"
+            Write-Host "Total Subscription Cost            : $(($TotalCostPerSubscription.Cost | Measure-Object -Sum).Sum | Format-Currency -Currency $Currency)"
             Write-Host
 
             $TopSubscriptionCost = $TotalCostPerSubscription | Select-Object -First 15
@@ -234,7 +254,7 @@
 
                 $SpaceCount = if (35 - $TopSubscription.Name.Length -ge 1) { 35 - $TopSubscription.Name.Length } else { 1 }
                 Write-Host "$($TopSubscription.Name)" -ForegroundColor $colorArray[$i] -NoNewline; Write-Host $(' ' * $SpaceCount) -NoNewline
-                Write-Host ": " -NoNewline; Write-Host "$($TopSubscription.Cost | Format-Currency -Currency $Currency -ConvertToCurrency $ConvertToCurrency)" -ForegroundColor $colorArray[$i]
+                Write-Host ": " -NoNewline; Write-Host "$($TopSubscription.Cost | Format-Currency -Currency $Currency)" -ForegroundColor $colorArray[$i]
 
                 $i++
                 if ($i -ge 15) { $i = 0 }

@@ -70,7 +70,9 @@ Accept wildcard characters: False
 
 ### -ConvertToCurrency
 Specify via 3 letter code, a currency that you would like the subscription costs converted to.
-E.g: USD, GBP, EUR, CAD
+E.g: USD, GBP, EUR, CAD.
+If not specified, all costs are reported in the currency of the first cost object, and any subscriptions billed in a
+different currency are converted to it (at current exchange rates) so that totals across subscriptions are accurate.
 
 ```yaml
 Type: String

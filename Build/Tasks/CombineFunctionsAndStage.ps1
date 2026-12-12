@@ -17,7 +17,10 @@ Task 'CombineFunctionsAndStage' -Depends 'Clean' {
     # Format-Currency.ps1) get silently corrupted, and Windows PowerShell -- which needs a BOM to recognise
     # a script as UTF-8 -- then re-reads the BOM-less combined file as ANSI, corrupting it a second time.
     $combinedModulePath = Join-Path -Path $StagingModulePath -ChildPath "$($env:BHProjectName).psm1"
-    $combinedContent = (@($publicFunctions + $privateFunctions) | Get-Content -Raw -Encoding 'UTF8') -join "`r`n"
+    # init.ps1 holds the module's load-time initialisation code. It goes last so the functions it calls are
+    # already defined, and is the only part of the source AzCostTools.psm1 loader that the build needs to keep.
+    $initScript = @( Get-Item -Path "$env:BHModulePath\init.ps1" -ErrorAction 'SilentlyContinue' )
+    $combinedContent = (@($publicFunctions + $privateFunctions + $initScript) | Get-Content -Raw -Encoding 'UTF8') -join "`r`n"
     [System.IO.File]::WriteAllText($combinedModulePath, $combinedContent, [System.Text.UTF8Encoding]::new($true))
 
     # Copy other required folders and files if they exist

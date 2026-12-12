@@ -452,5 +452,45 @@ Describe Show-CostAnalysis {
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'SomeSubscription' -and -not $ForegroundColor }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'SomeOtherSubscription' -and -not $ForegroundColor }
         }
+
+        Context 'Subscriptions billed in different currencies' {
+
+            BeforeAll {
+                Mock Test-PSparklinesModule { $false }
+                # 1 USD = 0.5 EUR
+                Mock ConvertTo-Currency { if ($SourceCurrency -eq $DestinationCurrency) { $Value } else { $Value * 0.5 } }
+
+                $UsdSubscription = $Cost[1].PSObject.Copy()
+                $UsdSubscription.Currency = 'USD'
+                $MixedCost = @($Cost[0], $UsdSubscription)
+            }
+
+            BeforeEach {
+                $script:HostOutput = [System.Collections.Generic.List[string]]::new()
+                Mock Write-Host { $script:HostOutput.Add("$Object") }
+            }
+
+            It 'Converts every subscription to the first currency before totalling them' {
+                $MixedCost | Show-CostAnalysis
+
+                # 500 EUR + 5000 USD (= 2500 EUR), rather than 500 + 5000 labelled as one currency.
+                # The euro sign is written as [char]0x20AC because Windows PowerShell reads this BOM-less file as ANSI.
+                $script:HostOutput | Where-Object { $_ -like 'Total Subscription Cost*' } | Should -BeLike "*$([char]0x20AC)3,000.00"
+                $script:HostOutput | Where-Object { $_ -like 'Most Expensive Subscription Cost*' } | Should -BeLike "*$([char]0x20AC)2,500.00"
+            }
+
+            It 'Notes which subscriptions were converted and from what currency' {
+                $MixedCost | Show-CostAnalysis
+
+                @($script:HostOutput | Where-Object { $_ -like 'Currency*converted from USD*' }).Count | Should -Be 1
+            }
+
+            It 'Converts everything to the -ConvertToCurrency currency when it is specified' {
+                $MixedCost | Show-CostAnalysis -ConvertToCurrency usd
+
+                Should -Invoke ConvertTo-Currency -ParameterFilter { $SourceCurrency -eq 'EUR' -and $DestinationCurrency -eq 'USD' }
+                $script:HostOutput | Where-Object { $_ -like 'Total Subscription Cost*' } | Should -BeLike '*$5,250.00'
+            }
+        }
     }
 }
