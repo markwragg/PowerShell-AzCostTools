@@ -1,6 +1,6 @@
 # Change Log
 
-## [Unreleased]
+## !Deploy 1.2.0
 
 * Fix: `Show-CostAnalysis` added up costs from subscriptions billed in different currencies as if they were all in one currency. Everything is now reported in one currency (`-ConvertToCurrency` if given, otherwise the currency of the first cost object), and subscriptions billed in another currency are converted to it before totalling, charting and comparing with budgets. Each converted subscription is labelled with the currency it was converted from.
 * Fix: The daily cost comparison (`DailyCostChange`) compared the 29th-31st of a month with the last day of a shorter previous month (e.g. 29-31 March all against 29 February), counting that day's cost several times. Days the previous month doesn't have now have empty `PrevDate`/`PrevCost`/`CostChange` values.
