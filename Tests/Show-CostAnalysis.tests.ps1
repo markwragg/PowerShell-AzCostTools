@@ -474,8 +474,9 @@ Describe Show-CostAnalysis {
                 $MixedCost | Show-CostAnalysis
 
                 # 500 EUR + 5000 USD (= 2500 EUR), rather than 500 + 5000 labelled as one currency.
-                $script:HostOutput | Where-Object { $_ -like 'Total Subscription Cost*' } | Should -BeLike '*€3,000.00'
-                $script:HostOutput | Where-Object { $_ -like 'Most Expensive Subscription Cost*' } | Should -BeLike '*€2,500.00'
+                # The euro sign is written as [char]0x20AC because Windows PowerShell reads this BOM-less file as ANSI.
+                $script:HostOutput | Where-Object { $_ -like 'Total Subscription Cost*' } | Should -BeLike "*$([char]0x20AC)3,000.00"
+                $script:HostOutput | Where-Object { $_ -like 'Most Expensive Subscription Cost*' } | Should -BeLike "*$([char]0x20AC)2,500.00"
             }
 
             It 'Notes which subscriptions were converted and from what currency' {
