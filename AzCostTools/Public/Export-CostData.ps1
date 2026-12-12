@@ -37,10 +37,10 @@ function Export-CostData {
         $Path
     )
     begin {
-        $CostObject = @()
+        $CostObject = [System.Collections.Generic.List[object]]::new()
     }
     process {
-        $CostObject += $Cost
+        foreach ($Item in $Cost) { $CostObject.Add($Item) }
     }
     end {
         if (Test-Path $Path -PathType Container) {

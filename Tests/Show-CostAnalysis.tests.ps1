@@ -440,5 +440,17 @@ Describe Show-CostAnalysis {
             $Cost | Show-CostAnalysis -ComparePrevious
             Should -Invoke Write-Host
         }
+
+        It 'Reports each subscription once when the input is not grouped by subscription' {
+            Mock Write-Host {}
+            Mock Test-PSparklinesModule { $false }
+
+            # A, B, A: e.g. several Import-CostData files combined. The section header is the uncoloured Write-Host of the name.
+            $Unsorted = @($Cost[0], $Cost[1], $Cost[0])
+            $Unsorted | Show-CostAnalysis
+
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'SomeSubscription' -and -not $ForegroundColor }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'SomeOtherSubscription' -and -not $ForegroundColor }
+        }
     }
 }

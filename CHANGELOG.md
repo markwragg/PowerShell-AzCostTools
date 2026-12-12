@@ -1,5 +1,20 @@
 # Change Log
 
+## [Unreleased]
+
+* Fix: `PrevMostExpensiveDate`/`PrevLeastExpensiveDate` returned by `Get-SubscriptionCost`, `Get-ResourceGroupCost` and `Get-StorageCost` with `-ComparePrevious` were calculated from the current period's daily costs instead of the previous period's.
+* Fix: `Get-SubscriptionCost -ComparePrevious` threw a divide-by-zero error, and lost that month's result, when the previous period had no cost. `CostChange_Pct` is now empty in that case, as it already was for `Get-ResourceGroupCost`/`Get-StorageCost`.
+* Fix: `Get-SubscriptionCost` silently returned a zero-cost result when `Get-AzConsumptionUsageDetail` failed for any reason other than `BadRequest`. It now writes an error instead.
+* Fix: `Get-SubscriptionCost`, `Get-ResourceGroupCost` and `Get-CostAdvisor` compared the requested subscription with the context from before the command ran rather than the current one. If you asked for another subscription first and then the one you started in, the second query never switched back and returned the other subscription's data again.
+* Fix: `Get-CostAdvisor` now puts the Az context back to the subscription you started in when it finishes.
+* Fix: `-ExcludeSparklines` on `Get-ResourceGroupCost`/`Get-StorageCost` didn't stop sparklines from being generated (they were only removed from the output afterwards), because of how `Test-PSparklinesModule -and -not $ExcludeSparklines` is parsed.
+* Fix: When no names were given, `Get-ResourceGroupCost`/`Get-StorageCost` used the resource groups/storage accounts found in the first billing month for every earlier month, so names that only appeared in earlier months were missed. `Get-ResourceGroupCost` also passed those names on to later API calls as a filter, which meant one API call per resource group.
+* Fix: `Show-CostAnalysis` listed a subscription more than once if the input wasn't grouped by subscription, for example when combining several `Import-CostData` files.
+* Fix: Corrected the module name in the `Install-Module` hint shown when PSparklines is not installed.
+* Performance: `Get-ResourceGroupCost`/`Get-StorageCost` now group each period's records once instead of re-scanning every record for each resource group or account.
+* Performance: `Get-EaConsumptionUsageDetail` and `Export-CostData` no longer build their results with `+=` on an array, which took time proportional to the square of the record count.
+* Performance: `Test-PSparklinesModule` now remembers its result instead of searching every module path several times for each cost object.
+
 ## [1.1.1] - 2026-09-24
 
 * Implemented `Get-ResourceGroupCost` to retrieve Azure cost data for one or more Resource Groups and compare to the previous month.

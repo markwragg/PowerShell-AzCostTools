@@ -16,7 +16,7 @@
         $Value
     )
 
-    process {
+    begin {
         $CurrencySymbols = @{
             'AED' = 'د.إ'
             'ARS' = '$'
@@ -48,6 +48,9 @@
             'UZS' = 'лв'
             'ZAR' = 'R'
         }
+    }
+
+    process {
 
         if ($ConvertToCurrency) {
             $ConvertedValue = $Value | ConvertTo-Currency -SourceCurrency $Currency -DestinationCurrency $ConvertToCurrency

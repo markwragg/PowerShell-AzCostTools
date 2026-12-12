@@ -59,7 +59,9 @@
         $CostObject += $Cost
     }
     end {
-        $SubscriptionNames = ($CostObject.Name | Get-Unique)
+        # Get-Unique only removes *adjacent* duplicates, so unsorted input (e.g. several Import-CostData files
+        # combined) would report the same subscription more than once. Select-Object -Unique keeps input order.
+        $SubscriptionNames = @($CostObject.Name | Select-Object -Unique)
 
         foreach ($SubscriptionName in $SubscriptionNames) {
 
