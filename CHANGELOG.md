@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+* Fix: `Show-CostAnalysis` added up costs from subscriptions billed in different currencies as if they were all in one currency. Everything is now reported in one currency (`-ConvertToCurrency` if given, otherwise the currency of the first cost object), and subscriptions billed in another currency are converted to it before totalling, charting and comparing with budgets. Each converted subscription is labelled with the currency it was converted from.
+* Fix: The daily cost comparison (`DailyCostChange`) compared the 29th-31st of a month with the last day of a shorter previous month (e.g. 29-31 March all against 29 February), counting that day's cost several times. Days the previous month doesn't have now have empty `PrevDate`/`PrevCost`/`CostChange` values.
+* Fix: Currency conversion could return values with trailing rounding digits (e.g. 126.65519999999999 rather than 126.6552) on newer versions of .NET.
+* Fix: The warning shown on import when PSparklines isn't installed was missing from the released module, because the build doesn't ship the source `AzCostTools.psm1`. Load-time code now lives in `init.ps1`, which the build adds to the combined module.
+* Exchange rates are now cached in `$HOME\.azcosttools` instead of the module folder, which isn't writable when the module is installed for all users. They are also kept in memory for the session, and a failed exchange rate lookup is no longer cached.
+
 * Fix: `PrevMostExpensiveDate`/`PrevLeastExpensiveDate` returned by `Get-SubscriptionCost`, `Get-ResourceGroupCost` and `Get-StorageCost` with `-ComparePrevious` were calculated from the current period's daily costs instead of the previous period's.
 * Fix: `Get-SubscriptionCost -ComparePrevious` threw a divide-by-zero error, and lost that month's result, when the previous period had no cost. `CostChange_Pct` is now empty in that case, as it already was for `Get-ResourceGroupCost`/`Get-StorageCost`.
 * Fix: `Get-SubscriptionCost` silently returned a zero-cost result when `Get-AzConsumptionUsageDetail` failed for any reason other than `BadRequest`. It now writes an error instead.

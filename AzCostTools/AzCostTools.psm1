@@ -10,8 +10,7 @@ $Private = @( Get-ChildItem -Path "$PSScriptRoot\Private\*.ps1" -Recurse )
     }
 }
 
-if (-not (Test-PSparklinesModule)) {
-    Write-Warning "Dependency module 'PSparklines' not installed. Sparklines will not be generated. To fix execute: Install-Module PSparklines -Scope CurrentUser"
-}
+# Module initialisation code lives in init.ps1 so the build can include it in the combined module file.
+. "$PSScriptRoot\init.ps1"
 
 Export-ModuleMember -Function $Public.BaseName
