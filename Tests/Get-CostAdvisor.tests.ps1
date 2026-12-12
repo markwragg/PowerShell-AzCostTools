@@ -128,5 +128,23 @@ Describe Get-CostAdvisor {
             Get-CostAdvisor -SubscriptionName 'SomeOtherSubscription' | Out-Null
             Should -Invoke Set-AzContext -Times 1 -Exactly
         }
+
+        It 'Should restore the original Az context after switching to another subscription' {
+            $global:AzCostToolsTestCurrentSub = 'SomeExistingSubscription'
+            Mock Get-AzContext { @{ Subscription = @{ Name = $global:AzCostToolsTestCurrentSub } } }
+            Mock Set-AzContext {
+                # The file-level Set-AzContext stub has no parameters, so read -Subscription from $args;
+                # a pipelined context (the restore) carries no -Subscription argument.
+                $Index = [array]::IndexOf($args, '-Subscription')
+                $global:AzCostToolsTestCurrentSub = if ($Index -ge 0) { $args[$Index + 1] } else { 'SomeExistingSubscription' }
+            }
+
+            Get-CostAdvisor -SubscriptionName 'SomeOtherSubscription' | Out-Null
+
+            Should -Invoke Set-AzContext -Times 2 -Exactly
+            $global:AzCostToolsTestCurrentSub | Should -Be 'SomeExistingSubscription'
+
+            Remove-Variable -Name AzCostToolsTestCurrentSub -Scope Global
+        }
     }
 }

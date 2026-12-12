@@ -26,7 +26,7 @@ function ConvertTo-Currency {
                 $ExchangeRates = Get-Content $SourceCurrencyFile | ConvertFrom-Json
             }
 
-            if (-not $CachedCurrency -or ((Get-Date) -gt (Get-Date 01/01/1970).AddSeconds($ExchangeRates.time_next_update_unix))) {
+            if (-not $CachedCurrency -or ([datetime]::UtcNow -gt [datetimeoffset]::FromUnixTimeSeconds([long]$ExchangeRates.time_next_update_unix).UtcDateTime)) {
                 $ExchangeRates = Invoke-RestMethod "https://open.er-api.com/v6/latest/${SourceCurrency}"
                 $ExchangeRates | ConvertTo-Json | Out-File "$PSScriptRoot\${SourceCurrency}.json" -Force
             }

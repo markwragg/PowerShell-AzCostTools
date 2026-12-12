@@ -375,5 +375,99 @@ Describe Get-SubscriptionCost {
                 Should -Invoke Set-AzContext -Times 1 -Exactly
             }
         }
+
+        Context 'Comparing to a previous period with different daily costs' {
+
+            BeforeAll {
+                function Get-AzContext {}
+                function Get-AzSubscription {}
+                function Set-AzContext ($Subscription) {}
+                function Get-AzConsumptionUsageDetail ($BillingPeriodName) {}
+                function Get-AzConsumptionBudget {}
+
+                Mock Get-AzContext { @{ Subscription = @{ Name = 'SomeSubscription' } } }
+                Mock Set-AzContext {}
+                Mock Get-AzConsumptionBudget {}
+                Mock Test-PSparklinesModule { $false }
+
+                function New-Record ($Date, $Cost) {
+                    [pscustomobject]@{ ConsumedService = 'Microsoft.Compute'; Currency = 'EUR'; PretaxCost = $Cost; UsageStart = [datetime]$Date }
+                }
+            }
+
+            It 'Calculates the previous most/least expensive dates from the previous period' {
+                Mock Get-AzConsumptionUsageDetail {
+                    if ($BillingPeriodName -eq '202402') { New-Record '2024-02-01' 5; New-Record '2024-02-02' 20 }
+                    else { New-Record '2024-01-01' 30; New-Record '2024-01-02' 1 }
+                }
+
+                $Result = Get-SubscriptionCost -SubscriptionName 'SomeSubscription' -BillingMonth '2024-02-01' -ComparePrevious
+
+                $Result.MostExpensive_Date | Should -Be ([datetime]'2024-02-02')
+                $Result.PrevMostExpensiveDate | Should -Be ([datetime]'2024-01-01')
+                $Result.PrevLeastExpensiveDate | Should -Be ([datetime]'2024-01-02')
+            }
+
+            It 'Returns a result with an empty CostChange_Pct when the previous period has no cost' {
+                Mock Get-AzConsumptionUsageDetail {
+                    if ($BillingPeriodName -eq '202402') { New-Record '2024-02-01' 5 }
+                }
+                Mock Write-Error {}
+
+                $Result = Get-SubscriptionCost -SubscriptionName 'SomeSubscription' -BillingMonth '2024-02-01' -ComparePrevious
+
+                $Result.Cost | Should -Be 5
+                $Result.CostChange | Should -Be 5
+                $Result.CostChange_Pct | Should -Be ''
+                Should -Invoke Write-Error -Times 0 -Exactly
+            }
+
+            It 'Writes an error rather than returning zero cost when the consumption call fails for a reason other than BadRequest' {
+                Mock Get-AzConsumptionUsageDetail { throw 'Forbidden' }
+                Mock Write-Error {}
+
+                $Result = Get-SubscriptionCost -SubscriptionName 'SomeSubscription' -BillingMonth '2024-02-01'
+
+                $Result | Should -BeNullOrEmpty
+                Should -Invoke Write-Error -Times 1 -Exactly
+            }
+        }
+
+        Context 'Querying several subscriptions including the one already in context' {
+
+            BeforeAll {
+                function Get-AzContext {}
+                function Get-AzSubscription {}
+                function Set-AzContext ($Subscription) {}
+                function Get-AzConsumptionUsageDetail ($BillingPeriodName) {}
+                function Get-AzConsumptionBudget {}
+
+                Mock Get-AzContext { @{ Subscription = @{ Name = $global:AzCostToolsTestCurrentSub } } }
+                Mock Set-AzContext {
+                    # The parameterless Set-AzContext stub defined for the whole file is the one mocked, so read -Subscription from $args.
+                    $Index = [array]::IndexOf($args, '-Subscription')
+                    if ($Index -ge 0) { $global:AzCostToolsTestCurrentSub = $args[$Index + 1] }
+                }
+                Mock Get-AzConsumptionBudget {}
+                Mock Test-PSparklinesModule { $false }
+                Mock Get-AzConsumptionUsageDetail {
+                    $global:AzCostToolsTestQueried += $global:AzCostToolsTestCurrentSub
+                    [pscustomobject]@{ ConsumedService = 'Microsoft.Compute'; Currency = 'EUR'; PretaxCost = 1; UsageStart = [datetime]'2024-02-01' }
+                }
+            }
+
+            AfterAll {
+                Remove-Variable -Name AzCostToolsTestCurrentSub, AzCostToolsTestQueried -Scope Global -ErrorAction SilentlyContinue
+            }
+
+            It 'Switches back to the original subscription when it is queried after another one' {
+                $global:AzCostToolsTestCurrentSub = 'SubA'
+                $global:AzCostToolsTestQueried = @()
+
+                Get-SubscriptionCost -SubscriptionName 'SubB', 'SubA' -BillingMonth '2024-02-01' | Out-Null
+
+                $global:AzCostToolsTestQueried | Should -Be @('SubB', 'SubA')
+            }
+        }
     }
 }

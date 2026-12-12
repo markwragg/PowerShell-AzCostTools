@@ -154,7 +154,9 @@ function Get-ResourceGroupCost {
             foreach ($Sub in $SubscriptionsToQuery) {
 
                 try {
-                    if ($Sub -and $PreAzContext.Subscription.Name -ne $Sub) {
+                    # Compare against the current context rather than the one captured in begin{}: once the loop has
+                    # switched to another subscription, the original one would otherwise never be switched back to.
+                    if ($Sub -and (Get-AzContext).Subscription.Name -ne $Sub) {
                         Set-AzContext -Subscription $Sub -ErrorAction Stop | Out-Null
                     }
 
@@ -192,18 +194,21 @@ function Get-ResourceGroupCost {
                                 $PrevConsumption = $PrevResult.Consumption
                             }
 
-                            if (-not $RGNames) {
-                                $RGNames = $Consumption | ForEach-Object {
-                                    Get-ResourceGroupNameFromInstanceId $_.InstanceId
-                                } | Where-Object { $_ } | Sort-Object -Unique
-                            }
+                            # Bucket each period's records by resource group once, rather than re-scanning the whole
+                            # record set for every resource group below.
+                            $GetRGKey = { Get-ResourceGroupNameFromInstanceId $args[0].InstanceId }
+                            $ConsumptionByRG = Group-ConsumptionByKey -Consumption $Consumption -Key $GetRGKey
+                            $PrevConsumptionByRG = if ($ComparePrevious) { Group-ConsumptionByKey -Consumption $PrevConsumption -Key $GetRGKey } else { @{} }
 
-                            foreach ($Name in $RGNames) {
+                            # When no names were given, derive them from this period's data. This is kept separate from
+                            # $RGNames so that later billing months are not limited to the groups found in the first one,
+                            # and so derived names are never passed on as a server-side filter.
+                            $GroupNames = if ($RGNames) { $RGNames } else { $ConsumptionByRG.Keys | Sort-Object }
 
-                                $GroupConsumption = $null
+                            foreach ($Name in $GroupNames) {
+
+                                $GroupConsumption = $ConsumptionByRG[$Name]
                                 $PrevGroupConsumption = $null
-
-                                $GroupConsumption = $Consumption | Where-Object { (Get-ResourceGroupNameFromInstanceId $_.InstanceId) -eq $Name }
 
                                 $CostInstance = $GroupConsumption | Where-Object { $_.InstanceId } | Select-Object -First 1
 
@@ -218,7 +223,7 @@ function Get-ResourceGroupCost {
 
                                 $CostPerService = Get-ServiceCost -Consumption $GroupConsumption
 
-                                if (Test-PSparklinesModule -and -not $ExcludeSparklines) {
+                                if ((Test-PSparklinesModule) -and -not $ExcludeSparklines) {
                                     $CostSparkLine = if ($DailyCost.Count -gt 1) {
                                         Get-Sparkline $DailyCost.Cost -NumLines $SparkLineSize | Write-Sparkline
                                     }
@@ -248,7 +253,7 @@ function Get-ResourceGroupCost {
 
                                 if ($ComparePrevious) {
 
-                                    $PrevGroupConsumption = $PrevConsumption | Where-Object { (Get-ResourceGroupNameFromInstanceId $_.InstanceId) -eq $Name }
+                                    $PrevGroupConsumption = $PrevConsumptionByRG[$Name]
 
                                     if ($PrevGroupConsumption) {
                                         $PrevCost = ($PrevGroupConsumption | Measure-Object -Property PretaxCost -Sum).Sum
@@ -272,7 +277,7 @@ function Get-ResourceGroupCost {
 
                                     $DailyCostChange = Get-DailyCostChange -DailyCost $DailyCost -PrevDailyCost $PrevDailyCost -ComparePreviousOffset $ComparePreviousOffset
 
-                                    if (Test-PSparklinesModule -and -not $ExcludeSparklines) {
+                                    if ((Test-PSparklinesModule) -and -not $ExcludeSparklines) {
                                         $PrevCostSparkLine = if ($PrevDailyCost.Count -gt 1) {
                                             Get-Sparkline $PrevDailyCost.Cost -NumLines $SparkLineSize | Write-Sparkline
                                         }
@@ -285,8 +290,8 @@ function Get-ResourceGroupCost {
                                         PrevDailyCost_Min       = [math]::Round(($PrevDailyCostCalc).Minimum, 2)
                                         PrevDailyCost_Max       = [math]::Round(($PrevDailyCostCalc).Maximum, 2)
                                         PrevDailyCost_Avg       = [math]::Round(($PrevDailyCostCalc).Average, 2)
-                                        PrevMostExpensiveDate   = ($DailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date
-                                        PrevLeastExpensiveDate  = ($DailyCost | Sort-Object Cost | Select-Object -First 1).Date
+                                        PrevMostExpensiveDate   = ($PrevDailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date
+                                        PrevLeastExpensiveDate  = ($PrevDailyCost | Sort-Object Cost | Select-Object -First 1).Date
                                         PrevDailyCost           = $PrevDailyCost
                                         PrevCostPerService      = $PrevCostPerService
                                         CostChange              = [math]::Round($CostChange, 2)

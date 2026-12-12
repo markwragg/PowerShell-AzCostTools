@@ -424,5 +424,57 @@ Describe Get-ResourceGroupCost {
                 Should -Invoke Set-AzContext -Times 0 -Exactly
             }
         }
+
+        Context 'Billing periods with different resource groups and daily costs' {
+
+            BeforeAll {
+                Mock Get-AzContext { @{ Subscription = @{ Name = 'SomeSubscription' } } }
+                Mock Test-PSparklinesModule { $true }
+                Mock Get-Sparkline {}
+                Mock Write-Sparkline {}
+
+                function New-Record ($ResourceGroup, $Date, $Cost) {
+                    [pscustomobject]@{
+                        InstanceId       = "/subscriptions/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/resourceGroups/$ResourceGroup/providers/Microsoft.Compute/virtualMachines/SomeVM"
+                        ConsumedService  = 'Microsoft.Compute'
+                        Currency         = 'EUR'
+                        SubscriptionName = 'SomeSubscription'
+                        PretaxCost       = $Cost
+                        UsageStart       = [datetime]$Date
+                    }
+                }
+
+                Mock Get-AzConsumptionUsageDetail {
+                    if ($BillingPeriodName -eq '202402') { New-Record 'RG-A' '2024-02-01' 5; New-Record 'RG-A' '2024-02-02' 20 }
+                    else { New-Record 'RG-A' '2024-01-01' 30; New-Record 'RG-A' '2024-01-02' 1; New-Record 'RG-B' '2024-01-01' 7 }
+                }
+            }
+
+            It 'Calculates the previous most/least expensive dates from the previous period' {
+                $Result = Get-ResourceGroupCost -ResourceGroupName 'RG-A' -BillingMonth '2024-02-01' -ComparePrevious
+
+                $Result.PrevMostExpensiveDate | Should -Be ([datetime]'2024-01-01')
+                $Result.PrevLeastExpensiveDate | Should -Be ([datetime]'2024-01-02')
+            }
+
+            It 'Does not generate Sparklines when -ExcludeSparklines is used' {
+                Get-ResourceGroupCost -ResourceGroupName 'RG-A' -BillingMonth '2024-02-01' -ComparePrevious -ExcludeSparklines | Out-Null
+
+                Should -Invoke Get-Sparkline -Times 0 -Exactly
+            }
+
+            It 'Discovers resource group names separately for each billing month when none are specified' {
+                $Result = Get-ResourceGroupCost -BillingMonth '2024-02-01' -PreviousMonths 1
+
+                ($Result | Where-Object BillingPeriod -EQ '202402').ResourceGroupName | Should -Be @('RG-A')
+                ($Result | Where-Object BillingPeriod -EQ '202401').ResourceGroupName | Should -Be @('RG-A', 'RG-B')
+            }
+
+            It 'Does not pass discovered resource group names on as a server-side filter' {
+                Get-ResourceGroupCost -BillingMonth '2024-02-01' -PreviousMonths 1 -ComparePrevious | Out-Null
+
+                Should -Invoke Get-AzConsumptionUsageDetail -Times 0 -Exactly -ParameterFilter { $ResourceGroup }
+            }
+        }
     }
 }

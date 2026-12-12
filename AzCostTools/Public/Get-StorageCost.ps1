@@ -124,6 +124,7 @@ function Get-StorageCost {
     process {
 
         $isEaSubscription = $EaSubscription
+        $PrevStorageConsumption = $null
 
         for ($BillingMonthCount = 0; $BillingMonthCount -le $PreviousMonths; $BillingMonthCount++) {
 
@@ -191,16 +192,19 @@ function Get-StorageCost {
                     $PrevStorageConsumption = $PrevRawConsumption | Where-Object { $_.ConsumedService -eq 'Microsoft.Storage' }
                 }
 
-                if (-not $AccountName) {
-                    $AccountName = ($StorageConsumption.InstanceName | Sort-Object -Unique)
-                }
+                # Bucket each period's records by account once, rather than re-scanning the whole record set for
+                # every account below.
+                $ConsumptionByAccount = Group-ConsumptionByKey -Consumption $StorageConsumption -Key { $args[0].InstanceName }
+                $PrevConsumptionByAccount = if ($ComparePrevious) { Group-ConsumptionByKey -Consumption $PrevStorageConsumption -Key { $args[0].InstanceName } } else { @{} }
 
-                foreach ($Name in $AccountName) {
+                # When no names were given, derive them from this period's data without overwriting -AccountName,
+                # so later billing months are not limited to the accounts found in the first one.
+                $AccountNames = if ($AccountName) { $AccountName } else { $ConsumptionByAccount.Keys | Sort-Object }
 
-                    $Consumption = $null
-                    $PrevConsumption = $null            
+                foreach ($Name in $AccountNames) {
 
-                    $Consumption = $StorageConsumption | Where-Object { $_.InstanceName -eq $Name }
+                    $Consumption = $ConsumptionByAccount[$Name]
+                    $PrevConsumption = $null
 
                     $CostInstance = $Consumption | Where-Object { $_.InstanceId } | Select-Object -First 1
 
@@ -222,7 +226,7 @@ function Get-StorageCost {
 
                     $CostPerProduct = Get-StorageProductCost -Consumption $Consumption
                                               
-                    if (Test-PSparklinesModule -and -not $ExcludeSparklines) {
+                    if ((Test-PSparklinesModule) -and -not $ExcludeSparklines) {
                         $CostSparkLine = if ($DailyCost.Count -gt 1) {
                             Get-Sparkline $DailyCost.Cost -NumLines $SparkLineSize | Write-Sparkline
                         }
@@ -253,7 +257,7 @@ function Get-StorageCost {
 
                     if ($ComparePrevious) {
 
-                        $PrevConsumption = $PrevStorageConsumption | Where-Object { $_.InstanceName -eq $Name }
+                        $PrevConsumption = $PrevConsumptionByAccount[$Name]
 
                         if ($PrevConsumption) {
                             $PrevCost = ($PrevConsumption | Measure-Object -Property PretaxCost -Sum).Sum
@@ -277,7 +281,7 @@ function Get-StorageCost {
 
                         $DailyCostChange = Get-DailyCostChange -DailyCost $DailyCost -PrevDailyCost $PrevDailyCost -ComparePreviousOffset $ComparePreviousOffset
 
-                        if (Test-PSparklinesModule -and -not $ExcludeSparklines) {
+                        if ((Test-PSparklinesModule) -and -not $ExcludeSparklines) {
                             $PrevCostSparkLine = if ($PrevDailyCost.Count -gt 1) {
                                 Get-Sparkline $PrevDailyCost.Cost -NumLines $SparkLineSize | Write-Sparkline
                             }
@@ -290,8 +294,8 @@ function Get-StorageCost {
                             PrevDailyCost_Min       = [math]::Round(($PrevDailyCostCalc).Minimum, 2)
                             PrevDailyCost_Max       = [math]::Round(($PrevDailyCostCalc).Maximum, 2)
                             PrevDailyCost_Avg       = [math]::Round(($PrevDailyCostCalc).Average, 2)
-                            PrevMostExpensiveDate   = ($DailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date
-                            PrevLeastExpensiveDate  = ($DailyCost | Sort-Object Cost | Select-Object -First 1).Date
+                            PrevMostExpensiveDate   = ($PrevDailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date
+                            PrevLeastExpensiveDate  = ($PrevDailyCost | Sort-Object Cost | Select-Object -First 1).Date
                             PrevDailyCost           = $PrevDailyCost
                             PrevCostPerProduct      = $PrevCostPerProduct
                             CostChange              = [math]::Round($CostChange, 2)

@@ -347,5 +347,54 @@ Describe Get-StorageCost {
                 Should -Invoke Get-EaConsumptionUsageDetail -Times 1 -Exactly
             }
         }
+
+        Context 'Billing periods with different storage accounts and daily costs' {
+
+            BeforeAll {
+                Mock Test-PSparklinesModule { $true }
+                Mock Get-Sparkline {}
+                Mock Write-Sparkline {}
+
+                function New-Record ($Account, $Date, $Cost) {
+                    [pscustomobject]@{
+                        InstanceName     = $Account
+                        InstanceId       = "/subscriptions/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/resourceGroups/SomeResourceGroup/providers/Microsoft.Storage/storageAccounts/$Account"
+                        ConsumedService  = 'Microsoft.Storage'
+                        Product          = 'Blob Storage'
+                        Currency         = 'EUR'
+                        SubscriptionName = 'SomeSubscription'
+                        PretaxCost       = $Cost
+                        UsageStart       = [datetime]$Date
+                    }
+                }
+
+                Mock Get-AzConsumptionUsageDetail {
+                    # The file-level stub has no parameters, so read -BillingPeriodName from $args.
+                    $Period = $args[[array]::IndexOf($args, '-BillingPeriodName') + 1]
+                    if ($Period -eq '202402') { New-Record 'accounta' '2024-02-01' 5; New-Record 'accounta' '2024-02-02' 20 }
+                    else { New-Record 'accounta' '2024-01-01' 30; New-Record 'accounta' '2024-01-02' 1; New-Record 'accountb' '2024-01-01' 7 }
+                }
+            }
+
+            It 'Calculates the previous most/least expensive dates from the previous period' {
+                $Result = Get-StorageCost -AccountName 'accounta' -BillingMonth '2024-02-01' -ComparePrevious
+
+                $Result.PrevMostExpensiveDate | Should -Be ([datetime]'2024-01-01')
+                $Result.PrevLeastExpensiveDate | Should -Be ([datetime]'2024-01-02')
+            }
+
+            It 'Does not generate Sparklines when -ExcludeSparklines is used' {
+                Get-StorageCost -AccountName 'accounta' -BillingMonth '2024-02-01' -ComparePrevious -ExcludeSparklines | Out-Null
+
+                Should -Invoke Get-Sparkline -Times 0 -Exactly
+            }
+
+            It 'Discovers storage account names separately for each billing month when none are specified' {
+                $Result = Get-StorageCost -BillingMonth '2024-02-01' -PreviousMonths 1
+
+                ($Result | Where-Object BillingPeriod -EQ '202402').StorageAccountName | Should -Be @('accounta')
+                ($Result | Where-Object BillingPeriod -EQ '202401').StorageAccountName | Should -Be @('accounta', 'accountb')
+            }
+        }
     }
 }

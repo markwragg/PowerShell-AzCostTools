@@ -134,7 +134,9 @@ function Get-SubscriptionCost {
                     $PrevConsumption = $null
                     $isEaSubscription = $EaSubscription
                     
-                    if ($PreAzContext.Subscription.Name -ne $Name) {
+                    # Compare against the current context rather than the one captured in begin{}: once the loop has
+                    # switched to another subscription, the original one would otherwise never be switched back to.
+                    if ((Get-AzContext).Subscription.Name -ne $Name) {
                         Set-AzContext -Subscription $Name -ErrorAction Stop | Out-Null
                     }
 
@@ -169,6 +171,9 @@ function Get-SubscriptionCost {
                                     if ($_.Exception.Message -match 'BadRequest') {
                                         $isEaSubscription = $true
                                     }
+                                    else {
+                                        throw
+                                    }
                                 }
 
                                 if ($isEaSubscription) {
@@ -191,6 +196,9 @@ function Get-SubscriptionCost {
                                     if ($_.Exception.Message -match 'BadRequest') {
                                         $isEaSubscription = $true
                                     }
+                                    else {
+                                        throw
+                                    }
                                 }
 
                                 if ($isEaSubscription) {
@@ -203,7 +211,7 @@ function Get-SubscriptionCost {
                                 $PrevCostPerService = Get-ServiceCost -Consumption $PrevConsumption
 
                                 $CostChange = $CostObject.Cost - $PrevCost
-                                $ChangePct = $CostChange / $PrevCost
+                                $ChangePct = if ($PrevCost -gt 0) { $CostChange / $PrevCost } else { $null }
                                 $DailyCostChange = Get-DailyCostChange -DailyCost $CostObject.DailyCost -PrevDailyCost $PrevDailyCost -ComparePreviousOffset $ComparePreviousOffset
 
                                 if (Test-PSparklinesModule) {
@@ -219,8 +227,8 @@ function Get-SubscriptionCost {
                                     PrevDailyCost_Min              = [math]::Round(($PrevDailyCostCalc).Minimum, 2)
                                     PrevDailyCost_Max              = [math]::Round(($PrevDailyCostCalc).Maximum, 2)
                                     PrevDailyCost_Avg              = [math]::Round(($PrevDailyCostCalc).Average, 2)
-                                    PrevMostExpensiveDate          = ($CostObject.DailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date
-                                    PrevLeastExpensiveDate         = ($CostObject.DailyCost | Sort-Object Cost | Select-Object -First 1).Date
+                                    PrevMostExpensiveDate          = ($PrevDailyCost | Sort-Object Cost -Descending | Select-Object -First 1).Date
+                                    PrevLeastExpensiveDate         = ($PrevDailyCost | Sort-Object Cost | Select-Object -First 1).Date
                                     PrevDailyCost                  = $PrevDailyCost
                                     PrevCostPerService             = $PrevCostPerService
                                     PrevMostExpensiveService       = ($PrevCostPerService | Sort-Object Cost -Descending | Select-Object -First 1).Service

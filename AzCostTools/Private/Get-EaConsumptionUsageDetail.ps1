@@ -40,10 +40,9 @@ function Get-EaConsumptionUsageDetail {
     }
     $uri = $uriPath + $uriQuery
 
-    $consumptionRaw = @()
     $nextLink = $null
 
-    $consumptionRaw += do {
+    $consumptionRaw = do {
 
         $consumptionDetailsRaw = if ($nextLink) {
             Invoke-RestMethod -Method 'Get' -Uri $nextLink -Headers @{ Authorization = "Bearer " + $accessToken }
@@ -57,11 +56,11 @@ function Get-EaConsumptionUsageDetail {
 
     } until (-not $nextLink)
 
-    $consumptionDetails = @()
-
+    # Emit each converted record straight to the pipeline. Accumulating with $array += $item copies the whole
+    # array on every iteration, which is O(n^2) and very slow for the large record counts EA billing periods return.
     foreach ($detail in $consumptionRaw.value) {
 
-        $convertedDetail = [pscustomobject]@{
+        [pscustomobject]@{
             SubscriptionGuid  = if ($isLegacy) { $detail.properties.subscriptionId } else { $detail.properties.subscriptionGuid }
             InstanceId        = if ($isLegacy) { $detail.properties.instanceId } else { $detail.properties.instanceName }
             InstanceName      = if ($isLegacy) { $detail.properties.resourceName } else { ($detail.properties.instanceName -split '/')[-1] }
@@ -84,9 +83,5 @@ function Get-EaConsumptionUsageDetail {
             UsageQuantity     = $detail.properties.quantity
             PreTaxCost        = if ($isLegacy) { $detail.properties.cost } else { $detail.properties.costInBillingCurrency }
         }
-
-        $consumptionDetails += $convertedDetail
     }
-
-    $consumptionDetails
 }
